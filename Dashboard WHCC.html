@@ -263,25 +263,25 @@ function makeExcelWorkbook(){
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Data Keuangan');
   return wb;
 }
-function normalizeHeader(value){return String(value??'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]/g,'')}
+function normalizeHeader(value){return String(value??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')}
 function parseExcelDate(value){
   if(value instanceof Date&&!isNaN(value))return iso(value.getFullYear(),value.getMonth()+1,value.getDate());
   if(typeof value==='number'&&Number.isFinite(value)){const d=XLSX.SSF.parse_date_code(value);if(d&&d.y>1900&&d.m>=1&&d.m<=12&&d.d>=1&&d.d<=31)return iso(d.y,d.m,d.d)}
   if(value==null||value==='')return '';
   const v=String(value).trim();
-  let m=v.match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})$/);
+  let m=v.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
   if(m){const y=+m[1],mo=+m[2],d=+m[3];if(mo>=1&&mo<=12&&d>=1&&d<=new Date(y,mo,0).getDate())return iso(y,mo,d)}
-  m=v.match(/^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})$/);
+  m=v.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
   if(m){const d=+m[1],mo=+m[2],y=+m[3];if(mo>=1&&mo<=12&&d>=1&&d<=new Date(y,mo,0).getDate())return iso(y,mo,d)}
   return '';
 }
 function parseExcelAmount(value){
   if(typeof value==='number')return Number.isFinite(value)?value:NaN;
   if(value==null||value==='')return NaN;
-  const cleaned=String(value).replace(/rp/ig,'').replace(/\\s/g,'').replace(/[^0-9,.-]/g,'');
+  const cleaned=String(value).replace(/rp/ig,'').replace(/\s/g,'').replace(/[^0-9,.-]/g,'');
   if(!cleaned)return NaN;
   // Format rupiah Indonesia: titik ribuan, koma desimal.
-  const normalized=cleaned.includes(',')?cleaned.replace(/\\./g,'').replace(',','.'):cleaned.replace(/\\./g,'');
+  const normalized=cleaned.includes(',')?cleaned.replace(/\./g,'').replace(',','.'):cleaned.replace(/\./g,'');
   return Number(normalized);
 }
 $('excelFile').onchange=()=>{const f=$('excelFile').files[0];if(f){excelHandle=null;$('excelMsg').textContent='File dipilih: '+f.name+'. Tekan Impor ke Dashboard.'}};
