@@ -131,6 +131,7 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
         <label style="flex:1;min-width:240px">Pilih file Excel (.xlsx)
           <input id="excelFile" type="file" accept=".xlsx,.xls" required>
         </label>
+        <button type="button" class="ghost" id="connectExcel">Hubungkan workbook</button>
         <button type="submit">Impor ke Dashboard</button>
         <button type="button" class="ghost" id="saveExcel">Simpan ke file Excel</button>
         <button type="button" class="ghost" id="exportExcel">Ekspor salinan Excel</button>
@@ -284,35 +285,46 @@ function parseExcelAmount(value){
   return Number(normalized);
 }
 $('excelFile').onchange=()=>{const f=$('excelFile').files[0];if(f){excelHandle=null;$('excelMsg').textContent='File dipilih: '+f.name+'. Tekan Impor ke Dashboard.'}};
+async function importExcelFile(file){
+  if(!file)throw new Error('Pilih file Excel terlebih dahulu.');
+  if(typeof XLSX==='undefined')throw new Error('Pustaka Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.');
+  $('excelMsg').textContent='Membaca workbook Excel…';
+  const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
+  const sheetName=book.SheetNames.find(n=>normalizeHeader(n)==='datakeuangan')||book.SheetNames[0];
+  const sheet=book.Sheets[sheetName];
+  if(!sheet)throw new Error('Workbook tidak memiliki sheet yang bisa dibaca.');
+  const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:null,raw:true});
+  if(matrix.length<2)throw new Error('Sheet belum memiliki baris data. Pastikan baris pertama berisi judul kolom.');
+  const headers=matrix[0].map(normalizeHeader);
+  const dateIndex=headers.findIndex(h=>['idtanggal','tanggaliso','tanggal','date','iddate'].includes(h));
+  const amountIndex=headers.findIndex(h=>['totaluang','total','nominal','amount','totalamount'].includes(h));
+  if(dateIndex<0||amountIndex<0)throw new Error('Kolom tanggal dan total uang tidak ditemukan. Gunakan header ID Tanggal dan Total Uang.');
+  const next={...data},seen=new Set();let imported=0,skipped=0;
+  for(const row of matrix.slice(1)){
+    if(!row||row.every(v=>v==null||String(v).trim()===''))continue;
+    const date=parseExcelDate(row[dateIndex]),total=parseExcelAmount(row[amountIndex]);
+    if(!date||!Number.isFinite(total)||!Number.isSafeInteger(Math.round(total))||total<0){skipped++;continue}
+    next[date]=Math.round(total);seen.add(date);imported++;
+  }
+  if(!imported)throw new Error('Tidak ada baris valid yang dapat diimpor. Periksa isi kolom tanggal dan total uang.');
+  data=next;save();setForm(day);render();
+  $('excelMsg').textContent=imported+' baris diimpor ('+seen.size+' tanggal unik), '+skipped+' baris dilewati. File: '+file.name+'. Data website sudah diperbarui.';
+  status('ok','Impor berhasil ✓');
+}
 $('excelForm').onsubmit=async e=>{
   e.preventDefault();
-  const file=$('excelFile').files[0];
-  if(!file)return $('excelMsg').textContent='Pilih file Excel terlebih dahulu.';
-  if(typeof XLSX==='undefined')return $('excelMsg').textContent='Pustaka Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.';
+  try{excelHandle=null;await importExcelFile($('excelFile').files[0])}
+  catch(err){$('excelMsg').textContent='Impor gagal: '+err.message;status('err','Impor Excel gagal')}
+};
+$('connectExcel').onclick=async()=>{
+  if(!window.showOpenFilePicker){$('excelMsg').textContent='Browser ini belum mendukung koneksi file langsung. Gunakan Pilih file Excel, lalu Impor ke Dashboard.';return}
   try{
-    $('excelMsg').textContent='Membaca workbook Excel…';
-    const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
-    const sheetName=book.SheetNames.find(n=>normalizeHeader(n)==='datakeuangan')||book.SheetNames[0];
-    const sheet=book.Sheets[sheetName];
-    if(!sheet)throw new Error('Workbook tidak memiliki sheet yang bisa dibaca.');
-    const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:null,raw:true});
-    if(matrix.length<2)throw new Error('Sheet belum memiliki baris data. Pastikan baris pertama berisi judul kolom.');
-    const headers=matrix[0].map(normalizeHeader);
-    const dateIndex=headers.findIndex(h=>['idtanggal','tanggaliso','tanggal','date','iddate'].includes(h));
-    const amountIndex=headers.findIndex(h=>['totaluang','total','nominal','amount','totalamount'].includes(h));
-    if(dateIndex<0||amountIndex<0)throw new Error('Kolom tanggal dan total uang tidak ditemukan. Gunakan header ID Tanggal dan Total Uang.');
-    const next={...data},seen=new Set();let imported=0,skipped=0;
-    for(const row of matrix.slice(1)){
-      if(!row||row.every(v=>v==null||String(v).trim()===''))continue;
-      const date=parseExcelDate(row[dateIndex]),total=parseExcelAmount(row[amountIndex]);
-      if(!date||!Number.isSafeInteger(Math.round(total))||!Number.isFinite(total)||total<0){skipped++;continue}
-      next[date]=Math.round(total);seen.add(date);imported++;
-    }
-    if(!imported)throw new Error('Tidak ada baris valid yang dapat diimpor. Periksa isi kolom tanggal dan total uang.');
-    data=next;save();setForm(day);render();
-    $('excelMsg').textContent=imported+' baris diimpor ('+seen.size+' tanggal unik), '+skipped+' baris dilewati. File: '+file.name+'. Data website sudah diperbarui.';
-    status('ok','Impor berhasil ✓');
-  }catch(err){$('excelMsg').textContent='Impor gagal: '+err.message;status('err','Impor Excel gagal')}
+    const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'Workbook Excel',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});
+    excelHandle=handle;
+    const file=await handle.getFile();
+    await importExcelFile(file);
+    $('excelMsg').textContent+=' Workbook terhubung; gunakan Simpan ke file Excel untuk menulis perubahan kembali.';
+  }catch(err){if(err.name!=='AbortError')$('excelMsg').textContent='Gagal menghubungkan workbook: '+err.message}
 };
 $('saveExcel').onclick=async()=>{
   if(typeof XLSX==='undefined')return $('excelMsg').textContent='Pustaka Excel belum termuat. Periksa koneksi internet.';
