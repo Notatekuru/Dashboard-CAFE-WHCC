@@ -124,19 +124,19 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
   <section class="box wide" data-v="sheet">
     <h2>Sambungkan ke Google Spreadsheet</h2>
     <ol>
-      <li>URL Web App dari Spreadsheet WHCC sudah diisikan otomatis di bawah.</li>
-      <li>Masukkan kata sandi yang sama dengan nilai <b>KUNCI</b> pada Apps Script yang sudah kamu deploy.</li>
-      <li>Pastikan deployment Apps Script memakai <b>Execute as: Me</b> dan akses <b>Anyone</b>, lalu izinkan akses Spreadsheet.</li>
-      <li>Tekan <b>Sambungkan</b>. Gunakan <b>Sinkron sekarang</b> untuk mengambil perubahan terbaru dari Spreadsheet.</li>
+      <li>Pastikan Apps Script sudah di-deploy sebagai Web App dengan <b>Execute as: Me</b> dan akses <b>Anyone</b>.</li>
+      <li>Di Apps Script, ganti nilai <b>KUNCI</b> dari placeholder dengan kata sandi rahasia milikmu, simpan, lalu deploy versi terbaru.</li>
+      <li>Masukkan kata sandi yang sama di bawah. URL WHCC sudah diatur otomatis dan koneksi akan diteruskan dengan aman melalui server Vercel.</li>
+      <li>Tekan <b>Sambungkan & Uji</b>. Setelah berhasil, gunakan <b>Sinkron sekarang</b> untuk memperbarui data.</li>
     </ol>
     <form id="sf">
-      <label style="flex:1;min-width:240px">URL Web App<input id="su" type="url" placeholder="https://script.google.com/macros/s/.../exec" required></label>
-      <label>Kata sandi<input id="sk" type="password" required></label>
-      <button>Sambungkan</button>
+      <label style="flex:1;min-width:240px">Tujuan koneksi<input id="destination" type="text" value="Google Spreadsheet WHCC" readonly></label>
+      <label>Kata sandi Apps Script<input id="sk" type="password" autocomplete="current-password" placeholder="Masukkan KUNCI" required></label>
+      <button>Sambungkan & Uji</button>
       <button type="button" class="ghost" id="syncNow">Sinkron sekarang</button>
       <button type="button" class="ghost" id="off">Putuskan</button>
     </form>
-    <p class="muted" style="margin:14px 0 22px">URL sudah diatur ke Spreadsheet WHCC. Kata sandi hanya disimpan di browser perangkat ini. Jangan bagikan kata sandi Apps Script.</p>
+    <p class="muted" style="margin:14px 0 22px">Kata sandi hanya disimpan di browser perangkat ini. Jangan bagikan atau kirim kata sandi melalui chat. Koneksi menggunakan penghubung server Vercel untuk menghindari kendala CORS browser.</p>
     <button class="ghost" id="copy">Salin kode Apps Script</button>
     <pre id="code">Memuat kode…</pre>
   </section>
@@ -173,16 +173,16 @@ async function sync(){
   busy=true;status('','Menyinkronkan…');
   const used=cfg,sent={...pending};
   try{
-    const res=await fetch(used.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:used.key,ops:Object.entries(sent).map(([date,o])=>({date,type:o.type,total:o.total}))})});
-    const j=await res.json();
-    if(!j.ok)throw new Error(j.error);
+    const res=await fetch('/api/sheets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:used.key,ops:Object.entries(sent).map(([date,o])=>({date,type:o.type,total:o.total}))})});
+    const j=await res.json().catch(()=>({ok:false,error:'Server Vercel mengirim respons yang tidak terbaca.'}));
+    if(!res.ok||!j.ok)throw new Error(j.error||('Permintaan gagal (HTTP '+res.status+').'));
     if(cfg===used){
       for(const d in sent)if(pending[d]&&pending[d].n===sent[d].n)delete pending[d];
       data=Object.fromEntries(j.records.map(r=>[r.date,r.total]));
       for(const d in pending)apply(d,pending[d]);
       save();render();status('ok','Tersimpan di Sheet ✓');
     }
-  }catch(e){status('err','Gagal sinkron');$('msg').textContent='Gagal sinkron: '+(e instanceof TypeError||e instanceof SyntaxError?'cek URL, akses "Anyone", dan koneksi internet.':e.message)}
+  }catch(e){status('err','Gagal sinkron');$('msg').textContent='Gagal sinkron: '+(e.name==='AbortError'?'Waktu koneksi habis. Coba lagi.':e.message||'Periksa konfigurasi Apps Script dan koneksi internet.')}
   busy=false;if(again){again=false;sync()}
 }
 
@@ -258,15 +258,14 @@ $('rows').onclick=e=>{const{edit,del}=e.target.dataset;
   if(del&&confirm(`Hapus data ${label(del)}?`))change(del,{type:'delete'});
 };
 $('range').onchange=renderChart;$('ca').onchange=$('cb').onchange=renderCompare;
-$('sf').onsubmit=e=>{e.preventDefault();const url=$('su').value.trim();
-  if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url))return alert('URL harus dari script.google.com dan berakhiran /exec');
-  cfg={url,key:$('sk').value};for(const d in data)if(!pending[d])pending[d]={type:'add',total:data[d],n:Date.now()+Math.random()};save();sync()};
+$('sf').onsubmit=e=>{e.preventDefault();const key=$('sk').value.trim();
+  if(!key)return $('msg').textContent='Masukkan KUNCI Apps Script terlebih dahulu.';
+  cfg={key};for(const d in data)if(!pending[d])pending[d]={type:'add',total:data[d],n:Date.now()+Math.random()};save();sync()};
 $('syncNow').onclick=()=>cfg?sync():alert('Sambungkan dulu.');
-$('off').onclick=()=>{cfg=null;save();$('su').value=$('sk').value='';sync()};
+$('off').onclick=()=>{cfg=null;save();$('sk').value='';status('','Sheet belum tersambung');$('msg').textContent='Koneksi diputus dari browser ini.'};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);$('copy').textContent='Tersalin ✓'}catch{$('copy').textContent='Blok kode lalu salin manual'}};
 fetch('apps-script.txt').then(r=>r.ok?r.text():Promise.reject()).then(t=>$('code').textContent=t).catch(()=>$('code').textContent='Kode gagal dimuat. Muat ulang halaman.');
-$('su').value="https://script.google.com/macros/s/AKfycbwu5F9I717pVQ7ykrW3FdM7ii9DI0UB1WnZcEOmDh_LIHiVZM1GGk_U9jc_n0NxXrC9/exec";
-if(cfg){$('su').value=cfg.url;$('sk').value=cfg.key}
+if(cfg){$('sk').value=cfg.key}
 addEventListener('hashchange',route);addEventListener('focus',sync);
 setForm(day);route();tick();render();sync();setInterval(tick,1000);
 </script>
