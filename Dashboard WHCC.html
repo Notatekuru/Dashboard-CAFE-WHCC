@@ -6,6 +6,7 @@
 <title>DASHBOARD-CAFE WHCC</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232a7a97'/><path d='M8 12h13v7a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM21 14h2a3 3 0 0 1 0 6h-2' fill='none' stroke='white' stroke-width='2'/></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:Outfit,system-ui,sans-serif;background:#465f6d;color:#14181b;min-height:100vh;padding:28px;font-size:15px}
@@ -122,23 +123,23 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
     <div class="scroll"><table><thead><tr><th>Tanggal</th><th>Bulan</th><th>Tahun</th><th>Total uang</th><th>Selisih</th><th>Aksi</th><th>Persen</th></tr></thead><tbody id="rows"></tbody></table></div>
   </section>
   <section class="box wide" data-v="sheet">
-    <h2>Sambungkan ke Google Spreadsheet</h2>
-    <ol>
-      <li>Pastikan Apps Script sudah di-deploy sebagai Web App dengan <b>Execute as: Me</b> dan akses <b>Anyone</b>.</li>
-      <li>Di Apps Script, ganti nilai <b>KUNCI</b> dari placeholder dengan kata sandi rahasia milikmu, simpan, lalu deploy versi terbaru.</li>
-      <li>Masukkan kata sandi yang sama di bawah. URL WHCC sudah diatur otomatis dan koneksi akan diteruskan dengan aman melalui server Vercel.</li>
-      <li>Tekan <b>Sambungkan & Uji</b>. Setelah berhasil, gunakan <b>Sinkron sekarang</b> untuk memperbarui data.</li>
-    </ol>
-    <form id="sf">
-      <label style="flex:1;min-width:240px">Tujuan koneksi<input id="destination" type="text" value="Google Spreadsheet WHCC" readonly></label>
-      <label>Kata sandi Apps Script<input id="sk" type="password" autocomplete="current-password" placeholder="Masukkan KUNCI" required></label>
-      <button>Sambungkan & Uji</button>
-      <button type="button" class="ghost" id="syncNow">Sinkron sekarang</button>
-      <button type="button" class="ghost" id="off">Putuskan</button>
-    </form>
-    <p class="muted" style="margin:14px 0 22px">Kata sandi hanya disimpan di browser perangkat ini. Jangan bagikan atau kirim kata sandi melalui chat. Koneksi menggunakan penghubung server Vercel untuk menghindari kendala CORS browser.</p>
-    <button class="ghost" id="copy">Salin kode Apps Script</button>
-    <pre id="code">Memuat kode…</pre>
+    <h2>Kelola File Microsoft Excel</h2>
+    <p class="muted" style="margin:0 0 16px">Pilih workbook Excel (.xlsx) dari perangkatmu untuk mengimpor data, lalu ekspor perubahan dashboard menjadi file Excel baru.</p>
+    <div class="box" style="background:#f1f7f3;margin-bottom:18px">
+      <h2 style="color:#217346">Workbook Excel</h2>
+      <form id="excelForm">
+        <label style="flex:1;min-width:240px">Pilih file Excel (.xlsx)
+          <input id="excelFile" type="file" accept=".xlsx,.xls" required>
+        </label>
+        <button type="submit">Impor ke Dashboard</button>
+        <button type="button" class="ghost" id="exportExcel">Ekspor ke Excel</button>
+      </form>
+      <p id="excelMsg" class="muted" style="margin-top:12px" role="status">Belum ada file yang dipilih.</p>
+    </div>
+    <div class="muted">
+      <b>Format workbook:</b> gunakan sheet <b>Data Keuangan</b> dengan kolom ID Tanggal, Tanggal, Bulan, Tahun, Total Uang, Selisih, dan Persentase. Jika sheet tersebut belum ada, impor akan mencoba membaca sheet pertama dengan susunan kolom yang sama.
+      <br><br>Impor akan menggabungkan catatan dari file dengan data dashboard berdasarkan tanggal. Ekspor akan membuat file .xlsx terbaru dari seluruh data dashboard.
+    </div>
   </section>
 </main>
 </div>
@@ -160,7 +161,7 @@ const tone=n=>n==null||n===0?'flat':n>0?'up':'down';
 const percent=(now,before)=>before>0?(now-before)/before*100:null;
 const pct=p=>p==null?'—':(p>0?'▲ +':p<0?'▼ ':'')+p.toLocaleString('id-ID',{maximumFractionDigits:2})+'%';
 
-let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=load('whcc_cfg',null),busy=false,again=false,day=todayIso();
+let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=null,busy=false,again=false,day=todayIso();
 function save(){try{localStorage.setItem('whcc_data',JSON.stringify(data));localStorage.setItem('whcc_pending',JSON.stringify(pending));localStorage.setItem('whcc_cfg',JSON.stringify(cfg))}catch{$('msg').textContent='Browser menolak menyimpan data di perangkat ini.'}}
 function list(){const dates=Object.keys(data).sort();return dates.map((date,i)=>{const total=data[date],prev=i?dates[i-1]:null;return{date,total,prev,diff:prev?total-data[prev]:null,pct:prev?percent(total,data[prev]):null}})}
 function apply(date,op){if(op.type==='delete')delete data[date];else if(op.type!=='add'||!(date in data))data[date]=op.total}
@@ -168,21 +169,14 @@ function change(date,op){op.n=Date.now()+Math.random();apply(date,op);pending[da
 
 function status(kind,text){const s=$('status');s.className=kind;s.textContent=text}
 async function sync(){
-  if(!cfg)return status('','Sheet belum tersambung');
+  if(!cfg)return status('','Excel lokal • belum tersambung');
   if(busy){again=true;return}
   busy=true;status('','Menyinkronkan…');
   const used=cfg,sent={...pending};
   try{
-    const res=await fetch('/api/sheets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:used.key,ops:Object.entries(sent).map(([date,o])=>({date,type:o.type,total:o.total}))})});
-    const j=await res.json().catch(()=>({ok:false,error:'Server Vercel mengirim respons yang tidak terbaca.'}));
-    if(!res.ok||!j.ok)throw new Error(j.error||('Permintaan gagal (HTTP '+res.status+').'));
-    if(cfg===used){
-      for(const d in sent)if(pending[d]&&pending[d].n===sent[d].n)delete pending[d];
-      data=Object.fromEntries(j.records.map(r=>[r.date,r.total]));
-      for(const d in pending)apply(d,pending[d]);
-      save();render();status('ok','Tersimpan di Sheet ✓');
-    }
-  }catch(e){status('err','Gagal sinkron');$('msg').textContent='Gagal sinkron: '+(e.name==='AbortError'?'Waktu koneksi habis. Coba lagi.':e.message||'Periksa konfigurasi Apps Script dan koneksi internet.')}
+  if(!cfg)return status('','Excel lokal • impor/ekspor manual');
+    throw new Error('Koneksi cloud lama tidak aktif. Gunakan impor/ekspor Excel pada bagian Excel.');
+  }catch(e){status('err','Excel belum tersinkron');$('msg').textContent='Info Excel: '+(e.message||'Gunakan impor/ekspor file Excel.');}
   busy=false;if(again){again=false;sync()}
 }
 
@@ -258,14 +252,45 @@ $('rows').onclick=e=>{const{edit,del}=e.target.dataset;
   if(del&&confirm(`Hapus data ${label(del)}?`))change(del,{type:'delete'});
 };
 $('range').onchange=renderChart;$('ca').onchange=$('cb').onchange=renderCompare;
-$('sf').onsubmit=e=>{e.preventDefault();const key=$('sk').value.trim();
-  if(!key)return $('msg').textContent='Masukkan KUNCI Apps Script terlebih dahulu.';
-  cfg={key};for(const d in data)if(!pending[d])pending[d]={type:'add',total:data[d],n:Date.now()+Math.random()};save();sync()};
-$('syncNow').onclick=()=>cfg?sync():alert('Sambungkan dulu.');
-$('off').onclick=()=>{cfg=null;save();$('sk').value='';status('','Sheet belum tersambung');$('msg').textContent='Koneksi diputus dari browser ini.'};
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);$('copy').textContent='Tersalin ✓'}catch{$('copy').textContent='Blok kode lalu salin manual'}};
-fetch('apps-script.txt').then(r=>r.ok?r.text():Promise.reject()).then(t=>$('code').textContent=t).catch(()=>$('code').textContent='Kode gagal dimuat. Muat ulang halaman.');
-if(cfg){$('sk').value=cfg.key}
+$('excelForm').onsubmit=async e=>{
+  e.preventDefault();
+  const file=$('excelFile').files[0];
+  if(!file)return $('excelMsg').textContent='Pilih file Excel terlebih dahulu.';
+  if(typeof XLSX==='undefined')return $('excelMsg').textContent='Pustaka Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.';
+  try{
+    const bytes=await file.arrayBuffer();
+    const book=XLSX.read(bytes,{type:'array',cellDates:true});
+    const sheet=book.Sheets['Data Keuangan']||book.Sheets[book.SheetNames[0]];
+    if(!sheet)throw new Error('Workbook tidak memiliki sheet yang bisa dibaca.');
+    const rows=XLSX.utils.sheet_to_json(sheet,{defval:null,raw:true});
+    if(!rows.length)throw new Error('Sheet Excel masih kosong. Tambahkan data terlebih dahulu.');
+    const next={...data};let imported=0;
+    rows.forEach(row=>{
+      const dateRaw=row['ID Tanggal']??row['Tanggal ISO']??row['Tanggal'];
+      let date='';
+      if(dateRaw instanceof Date&&!isNaN(dateRaw))date=iso(dateRaw.getFullYear(),dateRaw.getMonth()+1,dateRaw.getDate());
+      else if(typeof dateRaw==='number'){const dc=XLSX.SSF.parse_date_code(dateRaw);if(dc)date=iso(dc.y,dc.m,dc.d)}
+      else if(dateRaw!=null){const v=String(dateRaw).trim();if(/^\d{4}-\d{2}-\d{2}$/.test(v))date=v;else{const m=v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(m)date=iso(+m[3],+m[2],+m[1])}}
+      const total=Number(row['Total Uang']??row['Total']??row['Nominal']);
+      if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(total)&&total>=0){next[date]=total;imported++}
+    });
+    if(!imported)throw new Error('Tidak ditemukan baris valid. Pastikan ada kolom ID Tanggal (YYYY-MM-DD) dan Total Uang.');
+    data=next;save();render();$('excelMsg').textContent=imported+' catatan berhasil diimpor dari '+file.name+'.';
+    status('ok','Data Excel diimpor ✓');
+  }catch(err){$('excelMsg').textContent='Impor gagal: '+err.message;status('err','Impor Excel gagal')}
+};
+$('exportExcel').onclick=()=>{
+  if(typeof XLSX==='undefined')return $('excelMsg').textContent='Pustaka Excel belum termuat. Periksa koneksi internet.';
+  const headers=['ID Tanggal','Tanggal','Bulan','Tahun','Total Uang','Selisih','Persentase'];
+  const dates=Object.keys(data).sort();
+  const rows=dates.map((d,i)=>{const [y,m,day]=parts(d),prev=i?data[dates[i-1]]:null;return {'ID Tanggal':d,'Tanggal':day,'Bulan':BULAN[m-1],'Tahun':y,'Total Uang':data[d],'Selisih':prev==null?'':data[d]-prev,'Persentase':prev>0?(data[d]-prev)/prev:''}});
+  const ws=XLSX.utils.json_to_sheet(rows,{header:headers});
+  ws['!cols']=[{wch:16},{wch:12},{wch:16},{wch:10},{wch:20},{wch:20},{wch:16}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Data Keuangan');
+  XLSX.writeFile(wb,'WHCC-Data-Keuangan.xlsx');
+  $('excelMsg').textContent='File Excel berhasil dibuat dari '+dates.length+' catatan.';
+  status('ok','File Excel diekspor ✓');
+};
 addEventListener('hashchange',route);addEventListener('focus',sync);
 setForm(day);route();tick();render();sync();setInterval(tick,1000);
 </script>
