@@ -115,7 +115,7 @@
     try {
       await pullFromCloud();
     } catch (error) {
-      if (/belum berisi data|tidak memiliki data/i.test(error.message)) {
+      if (/belum berisi data|belum berisi catatan|tidak memiliki data/i.test(error.message)) {
         await pushToCloud();
       } else throw error;
     }
@@ -187,6 +187,7 @@
     if (!selectedFile || !selectedSheet || cloudSyncing) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(async () => {
+      pushTimer = null;
       try { await pushToCloud(); }
       catch (error) { status("Data tersimpan di browser, tetapi gagal dikirim ke Excel Online: " + error.message, true); }
     }, 1600);
