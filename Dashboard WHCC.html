@@ -75,7 +75,7 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
   <a href="#input"><i><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i>Input</a>
   <a href="#banding"><i><svg viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-7"/></svg></i>Banding</a>
   <a href="#riwayat"><i><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></i>Riwayat</a>
-  <a href="#sheet"><i><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 4v16"/></svg></i>Sheet</a>
+  <a href="#sheet"><i><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 4v16"/></svg></i>Excel</a>
 </aside>
 <div class="wrap">
 <header>
@@ -169,7 +169,7 @@ function change(date,op){op.n=Date.now()+Math.random();apply(date,op);pending[da
 
 function status(kind,text){const s=$('status');s.className=kind;s.textContent=text}
 async function sync(){
-  if(!cfg)return status('','Excel lokal • belum tersambung');
+  if(!cfg)return status('','Excel lokal • siap impor/ekspor');
   if(busy){again=true;return}
   busy=true;status('','Menyinkronkan…');
   const used=cfg,sent={...pending};
