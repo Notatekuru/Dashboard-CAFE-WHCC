@@ -1,0 +1,72 @@
+// DASHBOARD-CAFE WHCC : penghubung website ke Google Spreadsheet
+const KUNCI = 'ganti-kunci-ini';
+const NAMA_SHEET = 'Data Keuangan';
+const HEADER = ['ID Tanggal', 'Tanggal', 'Bulan', 'Tahun', 'Total Uang', 'Selisih', 'Persentase'];
+const BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    const body = JSON.parse(e.postData.contents);
+    if (KUNCI === 'ganti-kunci-ini') throw new Error('Ganti dulu KUNCI di Apps Script, lalu deploy ulang.');
+    if (body.key !== KUNCI) throw new Error('Kata sandi salah.');
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(NAMA_SHEET) || ss.insertSheet(NAMA_SHEET);
+    const data = baca(sheet, ss.getSpreadsheetTimeZone());
+    const ops = body.ops || [];
+
+    ops.forEach(function (op) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(op.date)) throw new Error('Tanggal tidak valid.');
+      if (op.type === 'delete') { delete data[op.date]; return; }
+      if (typeof op.total !== 'number' || !isFinite(op.total) || op.total < 0) throw new Error('Total tidak valid.');
+      if (op.type === 'add' && op.date in data) return;
+      data[op.date] = op.total;
+    });
+
+    if (ops.length) tulis(sheet, data);
+    const records = Object.keys(data).sort().map(function (d) { return { date: d, total: data[d] }; });
+    return balas({ ok: true, records: records });
+  } catch (err) {
+    return balas({ ok: false, error: err.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function baca(sheet, zona) {
+  const data = {};
+  sheet.getDataRange().getValues().slice(1).forEach(function (row, i) {
+    if (row.join('') === '') return;
+    const id = row[0] instanceof Date ? Utilities.formatDate(row[0], zona, 'yyyy-MM-dd') : String(row[0]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(id) || typeof row[4] !== 'number') {
+      throw new Error('Baris ' + (i + 2) + ' di sheet tidak valid. Perbaiki dulu.');
+    }
+    data[id] = row[4];
+  });
+  return data;
+}
+
+function tulis(sheet, data) {
+  const dates = Object.keys(data).sort();
+  const rows = dates.map(function (d, i) {
+    const p = d.split('-').map(Number);
+    const prev = i ? data[dates[i - 1]] : null;
+    const selisih = i ? data[d] - prev : '';
+    const persen = prev > 0 ? (data[d] - prev) / prev : '';
+    return [d, p[2], BULAN[p[1] - 1], p[0], data[d], selisih, persen];
+  });
+  sheet.clearContents();
+  sheet.getRange('A:A').setNumberFormat('@');
+  sheet.getRange(1, 1, 1, HEADER.length).setValues([HEADER]).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  if (!rows.length) return;
+  sheet.getRange(2, 1, rows.length, HEADER.length).setValues(rows);
+  sheet.getRange(2, 5, rows.length, 2).setNumberFormat('"Rp "#,##0');
+  sheet.getRange(2, 7, rows.length, 1).setNumberFormat('+0.00%;-0.00%;0%');
+}
+
+function balas(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
