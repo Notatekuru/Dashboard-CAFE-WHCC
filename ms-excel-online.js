@@ -25,8 +25,8 @@
         auth: { clientId: id, authority: "https://login.microsoftonline.com/common", redirectUri: location.origin },
         cache: { cacheLocation: "localStorage", storeAuthStateInCookie: false }
       });
-      appClientId = id;
       await app.initialize();
+      appClientId = id;
       const redirectResult = await app.handleRedirectPromise();
       account = redirectResult?.account || app.getActiveAccount() || app.getAllAccounts()[0] || null;
       if (account) app.setActiveAccount(account);
