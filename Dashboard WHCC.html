@@ -138,7 +138,33 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
       </form>
       <p id="excelMsg" class="muted" style="margin-top:12px" role="status">Belum ada file yang dipilih.</p>
     </div>
-    <div class="muted">
+    <div class="box" id="cloudExcel" style="background:#eef4ff;margin-bottom:18px">
+      <h2 style="color:#174ea6">Microsoft Excel Online / OneDrive</h2>
+      <p class="muted" style="margin:8px 0 12px">Hubungkan akun Microsoft, pilih workbook yang tersimpan di OneDrive, lalu dashboard membaca dan menyimpan data langsung ke workbook online.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+        <label style="flex:1;min-width:240px">Microsoft Application (client) ID
+          <input id="msClientId" type="text" autocomplete="off" placeholder="Masukkan Application (client) ID dari Microsoft Entra">
+        </label>
+        <button type="button" id="msConnect">Hubungkan Microsoft</button>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:12px">
+        <label style="flex:1;min-width:220px">Cari nama file Excel di OneDrive
+          <input id="msFileSearch" type="text" placeholder="Contoh: WHCC-Excel-Online-Template.xlsx">
+        </label>
+        <button type="button" class="ghost" id="msFind">Cari workbook</button>
+        <label style="flex:1;min-width:220px">Pilih workbook
+          <select id="msWorkbook"><option value="">Hubungkan Microsoft lalu cari file</option></select>
+        </label>
+        <button type="button" id="msUse">Gunakan workbook</button>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+        <button type="button" id="msPull">Ambil dari Excel Online</button>
+        <button type="button" class="ghost" id="msPush">Kirim ke Excel Online</button>
+        <button type="button" class="ghost" id="msSync">Sinkronkan sekarang</button>
+        <button type="button" class="ghost" id="msDisconnect">Putuskan akun</button>
+      </div>
+      <p id="msStatus" class="muted" style="margin-top:12px" role="status">Belum terhubung ke Microsoft. Dibutuhkan Client ID aplikasi Microsoft yang dikonfigurasi untuk domain website ini.</p>
+    </div><div class="muted">
       <b>Format workbook:</b> gunakan sheet <b>Data Keuangan</b> dengan kolom ID Tanggal, Tanggal, Bulan, Tahun, Total Uang, Selisih, dan Persentase. Jika sheet tersebut belum ada, impor akan mencoba membaca sheet pertama dengan susunan kolom yang sama.
       <br><br>Impor menggabungkan data berdasarkan tanggal. Tombol Simpan ke file Excel memperbarui workbook yang dipilih bila browser mendukung akses file; Ekspor salinan selalu mengunduh workbook baru.
     </div>
@@ -146,6 +172,7 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
 </main>
 </div>
 </div>
+<script src="https://alcdn.msauth.net/browser/2.38.1/js/msal-browser.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const BULAN=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
@@ -353,5 +380,6 @@ $('exportExcel').onclick=()=>{
 addEventListener('hashchange',route);addEventListener('focus',sync);
 setForm(day);route();tick();render();sync();setInterval(tick,1000);
 </script>
+<script src="/ms-excel-online.js"></script>
 </body>
 </html>
