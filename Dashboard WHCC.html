@@ -308,19 +308,20 @@ async function importExcelFile(file,{replace=true}={}){
   const dateIndex=headers.findIndex(h=>['idtanggal','tanggaliso','tanggal','date','iddate'].includes(h));
   const amountIndex=headers.findIndex(h=>['totaluang','total','nominal','amount','totalamount'].includes(h));
   if(dateIndex<0||amountIndex<0)throw new Error('Kolom tanggal dan Total Uang tidak ditemukan. Periksa judul kolom pada Excel.');
-  const next=replace?{}:{...data};let imported=0,skipped=0;
+  let imported=0,skipped=0;const parsed={};
   for(const row of matrix.slice(1)){
     if(!row||row.every(v=>v==null||String(v).trim()===''))continue;
     const date=parseExcelDate(row[dateIndex]),total=parseExcelAmount(row[amountIndex]);
     if(!date||!Number.isFinite(total)||!Number.isSafeInteger(Math.round(total))||total<0){skipped++;continue}
-    next[date]=Math.round(total);imported++;
+    parsed[date]=Math.round(total);imported++;
   }
-  if(!imported)throw new Error('Tidak ada baris valid. Pastikan kolom tanggal dan Total Uang terisi dengan benar.');
+  if(!imported&&skipped)throw new Error('Tidak ada baris valid. Pastikan kolom tanggal dan Total Uang terisi dengan benar.');
   excelWorkbook=book;excelSheetName=name;excelImporting=true;
-  try{data=next;save();setForm(day);render()}finally{excelImporting=false}
+  try{data=imported?(replace?parsed:{...data,...parsed}):{...data};save();setForm(day);render()}finally{excelImporting=false}
   excelLastModified=file.lastModified||Date.now();
   $('excelMsg').textContent='Terhubung: '+file.name+' · '+imported+' baris dibaca, '+skipped+' baris dilewati. Perubahan berikutnya akan tersimpan otomatis.';
   status('ok','Excel terhubung ✓');
+  if(!imported&&Object.keys(data).length)queueExcelSave();
 }
 function workbookWithCurrentData(){
   const book=excelWorkbook||XLSX.utils.book_new();
@@ -373,8 +374,8 @@ $('connectExcel').onclick=async()=>{
 };
 $('syncExcelNow').onclick=async()=>{
   if(!excelHandle){
-    $('excelMsg').textContent='Pilih file Excel terlebih dahulu.';
-    $('connectExcel').click();return;
+    $('excelMsg').textContent='Pilih file Excel terlebih dahulu dengan tombol Pilih File Excel.';
+    return;
   }
   try{
     let permission=await excelHandle.requestPermission({mode:'readwrite'});
