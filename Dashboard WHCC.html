@@ -157,7 +157,7 @@ const tone=n=>n==null||n===0?'flat':n>0?'up':'down';
 const percent=(now,before)=>before>0?(now-before)/before*100:null;
 const pct=p=>p==null?'—':(p>0?'▲ +':p<0?'▼ ':'')+p.toLocaleString('id-ID',{maximumFractionDigits:2})+'%';
 
-let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=null,busy=false,again=false,day=todayIso(),excelHandle=null,excelWorkbook=null,excelSheetName='Data Keuangan',excelImporting=false,excelWriteTimer=null,excelWriting=false,excelLastModified=0;
+let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=null,busy=false,again=false,day=todayIso(),excelHandle=null,excelWorkbook=null,excelSheetName='Data Keuangan',excelImporting=false,excelWriteTimer=null,excelWriting=false,excelLastModified=0,excelRetryCount=0;
 function save(){try{localStorage.setItem('whcc_data',JSON.stringify(data));localStorage.setItem('whcc_pending',JSON.stringify(pending))}catch{$('msg').textContent='Browser menolak menyimpan data di perangkat ini.'} if(excelHandle&&!excelImporting)queueExcelSave();}
 function list(){const dates=Object.keys(data).sort();return dates.map((date,i)=>{const total=data[date],prev=i?dates[i-1]:null;return{date,total,prev,diff:prev?total-data[prev]:null,pct:prev?percent(total,data[prev]):null}})}
 function apply(date,op){if(op.type==='delete')delete data[date];else if(op.type!=='add'||!(date in data))data[date]=op.total}
@@ -347,18 +347,24 @@ async function writeExcelFile(){
     const bytes=XLSX.write(workbookWithCurrentData(),{bookType:'xlsx',type:'array'});
     const writable=await excelHandle.createWritable();
     await writable.write(bytes);await writable.close();
-    const latest=await excelHandle.getFile();excelLastModified=latest.lastModified;
+    const latest=await excelHandle.getFile();excelLastModified=latest.lastModified;excelRetryCount=0;
+    localStorage.removeItem('whcc_excel_dirty');
     $('excelMsg').textContent='Tersimpan otomatis ke '+excelHandle.name+' · '+Object.keys(data).length+' catatan.';
     status('ok','Excel tersimpan ✓');
   }catch(error){
+    try{localStorage.setItem('whcc_excel_dirty','1')}catch(_){}
     $('excelMsg').textContent='Belum tersimpan ke file: '+error.message+' Data dashboard tetap aman di browser.';
     status('err','Menunggu izin / penyimpanan Excel');
     throw error;
   }finally{excelWriting=false}
 }
 function queueExcelSave(){
+  if(!excelHandle)return;
+  try{localStorage.setItem('whcc_excel_dirty','1')}catch(_){}
   clearTimeout(excelWriteTimer);
-  excelWriteTimer=setTimeout(()=>writeExcelFile().catch(()=>{}),900);
+  excelWriteTimer=setTimeout(()=>writeExcelFile().catch(()=>{
+    if(excelRetryCount<5){excelRetryCount++;excelWriteTimer=setTimeout(queueExcelSave,Math.min(30000,3000*excelRetryCount))}
+  }),900);
 }
 async function chooseExcelFile(){
   if(!window.showOpenFilePicker)throw new Error('Gunakan Chrome atau Edge versi terbaru untuk menghubungkan file secara langsung.');
@@ -400,7 +406,15 @@ $('disconnectExcel').onclick=async()=>{
     if(!handle)return;
     const permission=await handle.queryPermission({mode:'readwrite'});
     if(permission==='granted'){
-      excelHandle=handle;await importExcelFile(await handle.getFile());
+      excelHandle=handle;
+      const file=await handle.getFile();
+      if(localStorage.getItem('whcc_excel_dirty')==='1'){
+        excelWorkbook=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
+        excelSheetName=workbookSheetMatrix(excelWorkbook).name;
+        excelLastModified=file.lastModified||Date.now();
+        $('excelMsg').textContent='Ada perubahan dashboard yang belum tersimpan. Mencoba menyimpan ulang ke '+handle.name+'…';
+        await writeExcelFile();
+      }else await importExcelFile(file);
     }else{
       $('excelMsg').textContent='File sebelumnya ditemukan ('+handle.name+'). Tekan Sinkronkan Sekarang untuk memberi izin kembali.';
     }
