@@ -154,7 +154,7 @@ const percent=(now,before)=>before>0?(now-before)/before*100:null;
 const pct=p=>p==null?'—':(p>0?'▲ +':p<0?'▼ ':'')+p.toLocaleString('id-ID',{maximumFractionDigits:2})+'%';
 
 let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=null,busy=false,again=false,day=todayIso();
-function save(){try{localStorage.setItem('whcc_data',JSON.stringify(data));localStorage.setItem('whcc_pending',JSON.stringify(pending))}catch{$('msg').textContent='Browser menolak menyimpan data di perangkat ini.'}}
+function save(){try{localStorage.setItem('whcc_data',JSON.stringify(data));localStorage.setItem('whcc_pending',JSON.stringify(pending))}catch{$('msg').textContent='Browser menolak menyimpan data di perangkat ini.'}if(typeof updateExcelCount==='function')updateExcelCount()}
 function list(){const dates=Object.keys(data).sort();return dates.map((date,i)=>{const total=data[date],prev=i?dates[i-1]:null;return{date,total,prev,diff:prev?total-data[prev]:null,pct:prev?percent(total,data[prev]):null}})}
 function apply(date,op){if(op.type==='delete')delete data[date];else if(op.type!=='add'||!(date in data))data[date]=op.total}
 function change(date,op){op.n=Date.now()+Math.random();apply(date,op);pending[date]=op;save();render();sync()}
