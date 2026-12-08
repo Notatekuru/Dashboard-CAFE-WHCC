@@ -123,19 +123,15 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
     <div class="scroll"><table><thead><tr><th>Tanggal</th><th>Bulan</th><th>Tahun</th><th>Total uang</th><th>Selisih</th><th>Aksi</th><th>Persen</th></tr></thead><tbody id="rows"></tbody></table></div>
   </section>
   <section class="box wide" data-v="sheet">
-    <h2>Excel — Sinkronisasi File Langsung</h2>
-    <p class="muted" style="margin:0 0 16px">Pilih satu file Excel (.xlsx). Dashboard akan membaca file tersebut dan menyimpan perubahan kembali ke file yang sama secara otomatis.</p>
+    <h2>Ekspor Data ke Excel</h2>
+    <p class="muted" style="margin:0 0 16px">Masukkan dan kelola semua data langsung di dashboard. Jika sudah selesai, tekan tombol di bawah untuk mengunduh file Excel (.xlsx). Kamu tidak perlu mengunggah atau memilih file Excel apa pun.</p>
     <div class="box" style="background:#f1f7f3">
-      <h2 style="color:#217346">Workbook terhubung</h2>
-      <button type="button" id="connectExcel">Pilih File Excel</button>
-      <button type="button" class="ghost" id="syncExcelNow">Sinkronkan Sekarang</button>
-      <button type="button" class="ghost" id="disconnectExcel">Putuskan File</button>
-      <p id="excelMsg" class="muted" style="margin-top:12px" role="status">Belum ada file Excel yang dipilih.</p>
-      <p class="muted" style="margin-top:8px">Gunakan Chrome atau Edge. Setelah memilih file dan mengizinkan akses, perubahan dashboard akan disimpan ke workbook yang sama. File tetap berada di perangkatmu.</p>
+      <h2 style="color:#217346">Buat File Excel</h2>
+      <p id="excelCount" class="muted" style="margin:0 0 12px">Data siap diekspor.</p>
+      <button type="button" id="exportExcel">Ekspor ke Excel (.xlsx)</button>
+      <p id="excelMsg" class="muted" style="margin-top:12px" role="status">File Excel akan dibuat dari data terbaru yang tersimpan di dashboard.</p>
     </div>
-    <div class="muted" style="margin-top:16px">
-      <b>Format workbook:</b> sheet <b>Data Keuangan</b> (atau sheet pertama) dengan baris judul yang memuat kolom tanggal dan <b>Total Uang</b>. Kolom lain dan sheet lain dalam workbook akan dipertahankan saat penyimpanan.
-    </div>
+    <p class="muted" style="margin-top:14px">Setiap ekspor menghasilkan file Excel baru bernama <b>WHCC-Data-Keuangan.xlsx</b>. Data dashboard tetap tersimpan di browser; ekspor dapat dilakukan kapan saja.</p>
   </section>
 </main>
 </div>
@@ -157,8 +153,8 @@ const tone=n=>n==null||n===0?'flat':n>0?'up':'down';
 const percent=(now,before)=>before>0?(now-before)/before*100:null;
 const pct=p=>p==null?'—':(p>0?'▲ +':p<0?'▼ ':'')+p.toLocaleString('id-ID',{maximumFractionDigits:2})+'%';
 
-let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=null,busy=false,again=false,day=todayIso(),excelHandle=null,excelWorkbook=null,excelSheetName='Data Keuangan',excelImporting=false,excelWriteTimer=null,excelWriting=false,excelLastModified=0,excelRetryCount=0;
-function save(){try{localStorage.setItem('whcc_data',JSON.stringify(data));localStorage.setItem('whcc_pending',JSON.stringify(pending))}catch{$('msg').textContent='Browser menolak menyimpan data di perangkat ini.'} if(excelHandle&&!excelImporting)queueExcelSave();}
+let data=load('whcc_data',{}),pending=load('whcc_pending',{}),cfg=null,busy=false,again=false,day=todayIso();
+function save(){try{localStorage.setItem('whcc_data',JSON.stringify(data));localStorage.setItem('whcc_pending',JSON.stringify(pending))}catch{$('msg').textContent='Browser menolak menyimpan data di perangkat ini.'}}
 function list(){const dates=Object.keys(data).sort();return dates.map((date,i)=>{const total=data[date],prev=i?dates[i-1]:null;return{date,total,prev,diff:prev?total-data[prev]:null,pct:prev?percent(total,data[prev]):null}})}
 function apply(date,op){if(op.type==='delete')delete data[date];else if(op.type!=='add'||!(date in data))data[date]=op.total}
 function change(date,op){op.n=Date.now()+Math.random();apply(date,op);pending[date]=op;save();render();sync()}
@@ -268,172 +264,31 @@ function parseExcelAmount(value){
   const normalized=cleaned.includes(',')?cleaned.replace(/\./g,'').replace(',','.'):cleaned.replace(/\./g,'');
   return Number(normalized);
 }
-// Persist the selected file handle so the user only needs to choose the workbook once.
-function openExcelHandleDB(){
-  return new Promise((resolve,reject)=>{
-    const request=indexedDB.open('whcc-excel-file',1);
-    request.onupgradeneeded=()=>request.result.createObjectStore('handles');
-    request.onsuccess=()=>resolve(request.result);
-    request.onerror=()=>reject(request.error);
-  });
-}
-async function storeExcelHandle(handle){
-  const db=await openExcelHandleDB();
-  await new Promise((resolve,reject)=>{const tx=db.transaction('handles','readwrite');tx.objectStore('handles').put(handle,'active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});
-  db.close();
-}
-async function loadExcelHandle(){
-  const db=await openExcelHandleDB();
-  const handle=await new Promise((resolve,reject)=>{const tx=db.transaction('handles','readonly');const req=tx.objectStore('handles').get('active');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error)});
-  db.close();return handle;
-}
-async function clearExcelHandle(){
-  const db=await openExcelHandleDB();
-  await new Promise((resolve,reject)=>{const tx=db.transaction('handles','readwrite');tx.objectStore('handles').delete('active');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});
-  db.close();
-}
-function workbookSheetMatrix(book){
-  const name=book.SheetNames.find(n=>normalizeHeader(n)==='datakeuangan')||book.SheetNames[0];
-  if(!name||!book.Sheets[name])throw new Error('Workbook tidak memiliki sheet yang bisa dibaca.');
-  return {name,matrix:XLSX.utils.sheet_to_json(book.Sheets[name],{header:1,defval:null,raw:true})};
-}
-async function importExcelFile(file,{replace=true}={}){
-  if(!file)throw new Error('Pilih file Excel terlebih dahulu.');
-  if(typeof XLSX==='undefined')throw new Error('Komponen Excel belum termuat. Muat ulang halaman.');
-  $('excelMsg').textContent='Membaca workbook '+file.name+'…';
-  const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
-  const {name,matrix}=workbookSheetMatrix(book);
-  if(matrix.length<2)throw new Error('Sheet belum memiliki data. Baris pertama harus berisi judul kolom.');
-  const headers=matrix[0].map(normalizeHeader);
-  const dateIndex=headers.findIndex(h=>['idtanggal','tanggaliso','tanggal','date','iddate'].includes(h));
-  const amountIndex=headers.findIndex(h=>['totaluang','total','nominal','amount','totalamount'].includes(h));
-  if(dateIndex<0||amountIndex<0)throw new Error('Kolom tanggal dan Total Uang tidak ditemukan. Periksa judul kolom pada Excel.');
-  let imported=0,skipped=0;const parsed={};
-  for(const row of matrix.slice(1)){
-    if(!row||row.every(v=>v==null||String(v).trim()===''))continue;
-    const date=parseExcelDate(row[dateIndex]),total=parseExcelAmount(row[amountIndex]);
-    if(!date||!Number.isFinite(total)||!Number.isSafeInteger(Math.round(total))||total<0){skipped++;continue}
-    parsed[date]=Math.round(total);imported++;
-  }
-  if(!imported&&skipped)throw new Error('Tidak ada baris valid. Pastikan kolom tanggal dan Total Uang terisi dengan benar.');
-  excelWorkbook=book;excelSheetName=name;excelImporting=true;
-  try{data=imported?(replace?parsed:{...data,...parsed}):{...data};save();setForm(day);render()}finally{excelImporting=false}
-  excelLastModified=file.lastModified||Date.now();
-  $('excelMsg').textContent='Terhubung: '+file.name+' · '+imported+' baris dibaca, '+skipped+' baris dilewati. Perubahan berikutnya akan tersimpan otomatis.';
-  status('ok','Excel terhubung ✓');
-  if(!imported&&Object.keys(data).length)queueExcelSave();
-}
-function workbookWithCurrentData(){
-  const book=excelWorkbook||XLSX.utils.book_new();
-  const headers=['ID Tanggal','Tanggal','Bulan','Tahun','Total Uang','Selisih','Persentase'];
-  const dates=Object.keys(data).sort();
-  const rows=dates.map((date,index)=>{
-    const [year,month,dayNumber]=parts(date),previous=index?data[dates[index-1]]:null;
-    return [date,dayNumber,BULAN[month-1],year,data[date],previous==null?'':data[date]-previous,previous>0?(data[date]-previous)/previous:''];
-  });
-  const sheet=XLSX.utils.aoa_to_sheet([headers,...rows]);
-  sheet['!cols']=[{wch:16},{wch:12},{wch:16},{wch:10},{wch:20},{wch:20},{wch:16}];
-  if(book.SheetNames.includes(excelSheetName))book.Sheets[excelSheetName]=sheet;
-  else {XLSX.utils.book_append_sheet(book,sheet,excelSheetName)}
-  return book;
-}
-async function writeExcelFile(){
-  if(!excelHandle)return;
-  if(excelWriting)return;
-  excelWriting=true;
+$('exportExcel').onclick=()=>{
   try{
-    const permission=await excelHandle.queryPermission({mode:'readwrite'});
-    if(permission!=='granted')throw new Error('Izin tulis file belum aktif. Tekan Sinkronkan Sekarang lalu izinkan akses file.');
-    const bytes=XLSX.write(workbookWithCurrentData(),{bookType:'xlsx',type:'array'});
-    const writable=await excelHandle.createWritable();
-    await writable.write(bytes);await writable.close();
-    const latest=await excelHandle.getFile();excelLastModified=latest.lastModified;excelRetryCount=0;
-    localStorage.removeItem('whcc_excel_dirty');
-    $('excelMsg').textContent='Tersimpan otomatis ke '+excelHandle.name+' · '+Object.keys(data).length+' catatan.';
-    status('ok','Excel tersimpan ✓');
+    if(typeof XLSX==='undefined')throw new Error('Pustaka Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.');
+    const wb=makeExcelWorkbook();
+    const output=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+    const blob=new Blob([output],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='WHCC-Data-Keuangan.xlsx';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+    $('excelMsg').textContent='Berhasil! File WHCC-Data-Keuangan.xlsx dibuat dari '+Object.keys(data).length+' catatan dashboard.';
+    $('excelCount').textContent=Object.keys(data).length+' tanggal tercatat siap diekspor.';
+    status('ok','File Excel berhasil diekspor ✓');
   }catch(error){
-    try{localStorage.setItem('whcc_excel_dirty','1')}catch(_){}
-    $('excelMsg').textContent='Belum tersimpan ke file: '+error.message+' Data dashboard tetap aman di browser.';
-    status('err','Menunggu izin / penyimpanan Excel');
-    throw error;
-  }finally{excelWriting=false}
-}
-function queueExcelSave(){
-  if(!excelHandle)return;
-  try{localStorage.setItem('whcc_excel_dirty','1')}catch(_){}
-  clearTimeout(excelWriteTimer);
-  excelWriteTimer=setTimeout(()=>writeExcelFile().catch(()=>{
-    if(excelRetryCount<5){excelRetryCount++;excelWriteTimer=setTimeout(queueExcelSave,Math.min(30000,3000*excelRetryCount))}
-  }),900);
-}
-async function chooseExcelFile(){
-  if(!window.showOpenFilePicker)throw new Error('Gunakan Chrome atau Edge versi terbaru untuk menghubungkan file secara langsung.');
-  const [handle]=await window.showOpenFilePicker({multiple:false,excludeAcceptAllOption:true,types:[{description:'Microsoft Excel Workbook',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});
-  const permission=await handle.requestPermission({mode:'readwrite'});
-  if(permission!=='granted')throw new Error('Izin baca/tulis file tidak diberikan.');
-  excelHandle=handle;
-  await storeExcelHandle(handle);
-  await importExcelFile(await handle.getFile());
-}
-$('connectExcel').onclick=async()=>{
-  try{await chooseExcelFile()}catch(error){if(error.name!=='AbortError'){$('excelMsg').textContent='Tidak dapat menghubungkan file: '+error.message;status('err','Excel belum terhubung')}}
-};
-$('syncExcelNow').onclick=async()=>{
-  if(!excelHandle){
-    $('excelMsg').textContent='Pilih file Excel terlebih dahulu dengan tombol Pilih File Excel.';
-    return;
+    $('excelMsg').textContent='Ekspor gagal: '+error.message;
+    status('err','Ekspor Excel gagal');
   }
-  try{
-    let permission=await excelHandle.requestPermission({mode:'readwrite'});
-    if(permission!=='granted')throw new Error('Izin akses file belum diberikan.');
-    const file=await excelHandle.getFile();
-    if(file.lastModified>excelLastModified){
-      await importExcelFile(file);
-    }else{
-      await writeExcelFile();
-    }
-  }catch(error){$('excelMsg').textContent='Sinkronisasi belum berhasil: '+error.message;status('err','Sinkronisasi gagal')}
 };
-$('disconnectExcel').onclick=async()=>{
-  clearTimeout(excelWriteTimer);excelHandle=null;excelWorkbook=null;excelLastModified=0;
-  try{await clearExcelHandle()}catch(_){}
-  $('excelMsg').textContent='File Excel diputus. Data dashboard tetap tersimpan di browser.';
-  status('','Excel tidak terhubung');
-};
-(async()=>{
-  try{
-    const handle=await loadExcelHandle();
-    if(!handle)return;
-    const permission=await handle.queryPermission({mode:'readwrite'});
-    if(permission==='granted'){
-      excelHandle=handle;
-      const file=await handle.getFile();
-      if(localStorage.getItem('whcc_excel_dirty')==='1'){
-        excelWorkbook=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
-        excelSheetName=workbookSheetMatrix(excelWorkbook).name;
-        excelLastModified=file.lastModified||Date.now();
-        $('excelMsg').textContent='Ada perubahan dashboard yang belum tersimpan. Mencoba menyimpan ulang ke '+handle.name+'…';
-        await writeExcelFile();
-      }else await importExcelFile(file);
-    }else{
-      $('excelMsg').textContent='File sebelumnya ditemukan ('+handle.name+'). Tekan Sinkronkan Sekarang untuk memberi izin kembali.';
-    }
-  }catch(error){$('excelMsg').textContent='File Excel sebelumnya tidak dapat dibuka. Pilih ulang file: '+error.message}
-})();
-setInterval(async()=>{
-  if(!excelHandle||document.hidden||excelWriting||excelWriteTimer)return;
-  try{
-    const permission=await excelHandle.queryPermission({mode:'read'});
-    if(permission!=='granted')return;
-    const file=await excelHandle.getFile();
-    if(file.lastModified>excelLastModified){
-      await importExcelFile(file);
-      $('excelMsg').textContent='Perubahan dari Excel terdeteksi dan dimuat ke dashboard.';
-    }
-  }catch(error){$('excelMsg').textContent='Pemeriksaan file tertunda: '+error.message}
-},10000);
+function updateExcelCount(){
+  const count=Object.keys(data).length;
+  const el=$('excelCount');if(el)el.textContent=count+' tanggal tercatat siap diekspor.';
+}
+
 addEventListener('hashchange',route);addEventListener('focus',sync);
-setForm(day);route();tick();render();sync();setInterval(tick,1000);
+setForm(day);route();tick();render();sync();updateExcelCount();setInterval(tick,1000);
 </script>
 </body>
 </html>
