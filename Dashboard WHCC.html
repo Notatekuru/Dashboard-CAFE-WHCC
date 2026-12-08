@@ -23,6 +23,24 @@ header{display:flex;align-items:center;justify-content:space-between;gap:16px;co
 header nav{display:flex;gap:48px}header nav a{color:#dce6ea;text-decoration:none;letter-spacing:.08em;font-size:15px}header nav a.on{color:#fff;font-weight:600}
 #status{font-size:13px;background:#ffffff22;border-radius:20px;padding:7px 14px;color:#fff;text-decoration:none}#status.ok{background:#2a9d8f}#status.err{background:#c4623c}
 main{flex:1;background:#fff;border-radius:32px;padding:40px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;align-content:start}
+/* Smooth section and navigation transitions */
+main{transition:background-color .35s ease}
+main [data-v]{transform-origin:50% 20%;will-change:opacity,transform}
+main [data-v].view-enter{animation:panelEnter .52s cubic-bezier(.22,.8,.25,1) both}
+@keyframes panelEnter{
+  from{opacity:0;transform:translate3d(0,16px,0) scale(.992);filter:blur(3px)}
+  to{opacity:1;transform:translate3d(0,0,0) scale(1);filter:blur(0)}
+}
+aside a,header nav a,.back,.cta,.note a,button{transition:color .25s ease,background-color .25s ease,transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s ease}
+aside a i{transition:background-color .28s ease,color .28s ease,transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s ease}
+aside a:hover i{transform:translateY(-3px);box-shadow:0 8px 18px #172f3a26}
+aside a.on i{box-shadow:0 5px 16px #172f3a20}
+header nav a:hover,.back:hover{opacity:.82;transform:translateY(-1px)}
+.cta:hover,button:hover,.note a:hover{transform:translateY(-2px);box-shadow:0 9px 20px #1d52652b}
+button:active,.cta:active,.note a:active{transform:scale(.97)}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
 [hidden]{display:none!important}
 .wide{grid-column:1/-1}.two{grid-column:span 2}
 .box{background:#f9f9f9;border-radius:22px;padding:24px}
@@ -209,7 +227,14 @@ function render(){
 }
 function route(){
   let v=location.hash.slice(1);if(!['ringkasan','input','banding','riwayat','sheet'].includes(v))v='ringkasan';
-  document.querySelectorAll('[data-v]').forEach(e=>e.hidden=!e.dataset.v.split(' ').includes(v));
+  document.querySelectorAll('[data-v]').forEach(e=>{
+    const visible=e.dataset.v.split(' ').includes(v);
+    e.hidden=!visible;
+    if(visible){
+      e.classList.remove('view-enter');
+      requestAnimationFrame(()=>requestAnimationFrame(()=>e.classList.add('view-enter')));
+    }else e.classList.remove('view-enter');
+  });
   $('recentBox').className=v==='input'?'wide':'';
   document.querySelectorAll('aside a,header nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+v));
 }
