@@ -124,10 +124,10 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
   <section class="box wide" data-v="sheet">
     <h2>Sambungkan ke Google Spreadsheet</h2>
     <ol>
-      <li>Buka spreadsheet kamu, pilih <b>Ekstensi → Apps Script</b>.</li>
-      <li>Hapus isinya, tempel kode di bawah, lalu ganti <b>ganti-kunci-ini</b> dengan kata sandi buatanmu. Simpan.</li>
-      <li>Klik <b>Deploy → New deployment → Web app</b>. Execute as: <b>Me</b>. Who has access: <b>Anyone</b>. Setujui izinnya.</li>
-      <li>Salin URL yang berakhiran <b>/exec</b>, isi di sini bersama kata sandi tadi.</li>
+      <li>URL Web App dari Spreadsheet WHCC sudah diisikan otomatis di bawah.</li>
+      <li>Masukkan kata sandi yang sama dengan nilai <b>KUNCI</b> pada Apps Script yang sudah kamu deploy.</li>
+      <li>Pastikan deployment Apps Script memakai <b>Execute as: Me</b> dan akses <b>Anyone</b>, lalu izinkan akses Spreadsheet.</li>
+      <li>Tekan <b>Sambungkan</b>. Gunakan <b>Sinkron sekarang</b> untuk mengambil perubahan terbaru dari Spreadsheet.</li>
     </ol>
     <form id="sf">
       <label style="flex:1;min-width:240px">URL Web App<input id="su" type="url" placeholder="https://script.google.com/macros/s/.../exec" required></label>
@@ -136,7 +136,7 @@ header{padding:0 16px;height:72px}main{border-radius:24px;padding:16px}.hero{pad
       <button type="button" class="ghost" id="syncNow">Sinkron sekarang</button>
       <button type="button" class="ghost" id="off">Putuskan</button>
     </form>
-    <p class="muted" style="margin:14px 0 22px">URL dan kata sandi hanya disimpan di browser perangkat ini. Isi sekali di tiap perangkat.</p>
+    <p class="muted" style="margin:14px 0 22px">URL sudah diatur ke Spreadsheet WHCC. Kata sandi hanya disimpan di browser perangkat ini. Jangan bagikan kata sandi Apps Script.</p>
     <button class="ghost" id="copy">Salin kode Apps Script</button>
     <pre id="code">Memuat kode…</pre>
   </section>
@@ -265,6 +265,7 @@ $('syncNow').onclick=()=>cfg?sync():alert('Sambungkan dulu.');
 $('off').onclick=()=>{cfg=null;save();$('su').value=$('sk').value='';sync()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);$('copy').textContent='Tersalin ✓'}catch{$('copy').textContent='Blok kode lalu salin manual'}};
 fetch('apps-script.txt').then(r=>r.ok?r.text():Promise.reject()).then(t=>$('code').textContent=t).catch(()=>$('code').textContent='Kode gagal dimuat. Muat ulang halaman.');
+$('su').value="https://script.google.com/macros/s/AKfycbwu5F9I717pVQ7ykrW3FdM7ii9DI0UB1WnZcEOmDh_LIHiVZM1GGk_U9jc_n0NxXrC9/exec";
 if(cfg){$('su').value=cfg.url;$('sk').value=cfg.key}
 addEventListener('hashchange',route);addEventListener('focus',sync);
 setForm(day);route();tick();render();sync();setInterval(tick,1000);
