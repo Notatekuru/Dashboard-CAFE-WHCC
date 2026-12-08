@@ -4,8 +4,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   const scopes = ["User.Read", "Files.ReadWrite"];
-  let app = null, account = null, selectedFile = null, selectedSheet = null;
-  let cloudSyncing = false, pushTimer = null, pollTimer = null;
+  let app = null, appClientId = null, account = null, selectedFile = null, selectedSheet = null;
+  let cloudSyncing = false, cloudDirty = false, pushTimer = null, pollTimer = null;
 
   const status = (message, error = false) => {
     const el = $("msStatus");
@@ -20,11 +20,12 @@
     if (!id) throw new Error("Masukkan Microsoft Application (client) ID terlebih dahulu.");
     if (!window.msal || !window.msal.PublicClientApplication)
       throw new Error("Komponen Microsoft sign-in belum termuat. Muat ulang halaman dan periksa koneksi internet.");
-    if (!app || app.config.auth.clientId !== id) {
+    if (!app || appClientId !== id) {
       app = new msal.PublicClientApplication({
         auth: { clientId: id, authority: "https://login.microsoftonline.com/common", redirectUri: location.origin },
         cache: { cacheLocation: "localStorage", storeAuthStateInCookie: false }
       });
+      appClientId = id;
       await app.initialize();
       const redirectResult = await app.handleRedirectPromise();
       account = redirectResult?.account || app.getActiveAccount() || app.getAllAccounts()[0] || null;
@@ -149,6 +150,7 @@
       }
       if (!imported) throw new Error("Tidak ada baris data valid. Periksa kolom tanggal dan Total Uang di Excel.");
       data = next;
+      cloudDirty = false;
       save();
       render();
       status("Berhasil mengambil " + imported + " baris dari " + selectedFile.name + ". " + skipped + " baris dilewati.");
@@ -180,16 +182,21 @@
     await graph(base + "/range(address='A1:G" + rowCount + "')", {
       method: "PATCH", body: JSON.stringify({ values })
     });
+    cloudDirty = false;
     status("Tersimpan ke Excel Online: " + selectedFile.name + " · " + dates.length + " catatan.");
   }
 
   function queuePush() {
     if (!selectedFile || !selectedSheet || cloudSyncing) return;
+    cloudDirty = true;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(async () => {
       pushTimer = null;
       try { await pushToCloud(); }
-      catch (error) { status("Data tersimpan di browser, tetapi gagal dikirim ke Excel Online: " + error.message, true); }
+      catch (error) {
+        status("Data tersimpan di browser; pengiriman ke Excel Online akan dicoba kembali: " + error.message, true);
+        pushTimer = setTimeout(() => { pushTimer = null; queuePush(); }, 12000);
+      }
     }, 1600);
   }
 
@@ -204,7 +211,7 @@
   function startPolling() {
     clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
-      if (document.hidden || !selectedFile || cloudSyncing || pushTimer) return;
+      if (document.hidden || !selectedFile || cloudSyncing || cloudDirty || pushTimer) return;
       try { await pullFromCloud(); }
       catch (error) { status("Pemeriksaan sinkronisasi gagal: " + error.message, true); }
     }, 60000);
